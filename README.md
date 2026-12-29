@@ -1,60 +1,50 @@
-# Video Desk (Dansk / Danish-First)
+# Video Desk (Mac App — Dansk / Danish-First)
 
-Automatisk, teknisk præcis klipning af danske (og engelske) podcast- og videooptagelser med **Claude + MCP** — helt uden Terminal og helt uden Homebrew.
+Én enkel Mac-app til automatisk, teknisk præcis klipning af danske (og engelske) podcasts og videoer — med **privat Google Drive-login**, **skjult Claude MCP-worker** i baggrunden og en **"Dine klip er klar!"**-popup.
 
----
-
-## Kom i gang på 3 minutter (ingen Terminal)
-
-1. **Hent hele pakken under [Releases](../../releases/latest):**
-   Download **`VideoDesk-macOS-arm64.zip`** (til Apple Silicon Mac: M1/M2/M3/M4). Pakken indeholder allerede `ffmpeg`, `ffprobe`, `whisper-cli` og en lokal dansk Whisper-model (`large-v3-turbo-q5_0`) — du skal ikke installere noget selv.
-2. **Pak ud i mappen `~/Downloads/Video Desk`:**
-   Dobbeltklik på `.zip`-filen og træk mappen **`Video Desk`** ind i dine **Overførsler (`Downloads`)**, så stien er:
-   `Overførsler/Video Desk/`
-3. **Kør opsætningen én gang:**
-   Dobbeltklik på **`Opsæt Video Desk.app`** inde i `Video Desk`-mappen og klik **"Opsæt Video Desk til Claude"**.
-   *(Første gang kan macOS spørge om tilladelse fordi appen ikke er fra App Store: højreklik på appen → **Åbn**, eller gå til **Systemindstillinger → Anonymitet og sikkerhed → Åbn alligevel**.)*
-   Appen gør automatisk 4 ting for dig:
-   - Låser `.instructions/` som **skrivebeskyttet (read-only)**, så hverken du eller Claude ved et uheld kan ændre regler eller værktøjer.
-   - Registrerer `videodesk`-MCP-serveren i **Claude Desktop** (uden at røre dine andre indstillinger).
-   - Verificerer at `ffmpeg`, `whisper-cli` og den danske sprogmodel virker lokalt.
-   - Åbner `Overførsler/Video Desk/Indbakke/` i Finder.
-4. **Genstart Claude Desktop** — nu er Video Desk klar!
+Helt uden Terminal, helt uden Homebrew og helt uden at rode i skjulte mapper.
 
 ---
 
-## Sådan klipper du en video (hver gang)
+## Kom i gang (1 app, 2 forbindelser, 2 knapper)
 
-1. Træk din video (`.mp4`, `.mov`, `.m4a`, `.wav`) ind i **`Overførsler/Video Desk/Indbakke/`**.
-2. Skriv en kort `.md`-fil i samme mappe (fx `ønsker.md` — se skabelonen `Indbakke/OENSKER_EKSEMPEL.md`) med de emner, citater eller øjeblikke, du vil have **øremærket** (og hvad der skal udelades).
-3. Skriv til Claude:
-   > *"Tjek Video Desk-indbakken, læs mine ønsker, og klip videoen efter reglerne."*
-4. Claude analyserer automatisk lydstyrke, pauser, dansk transskription (`æ ø å`), foreslår et valideret `manifest.json` og klipper videoerne via den indbyggede deterministiske klipper.
-5. Dine færdige klip lander automatisk i:
-   ```text
-   Overførsler/Video Desk/YYYY-MM-DD/<episode-navn>/
-     manifest.json                # valideret plan + QA-rapport + fravalgte kandidater
-     01_<klip-navn>/
-       clip.mp4                   # frame-præcist klip med EBU R128-lyd og bløde micro-fades
-       README.md                  # idé, hook-citat, energibegrundelse, QA-status (på dansk)
-       transcript.srt             # dansk undertekstfil (UTF-8 BOM — klar til Premiere/Resolve)
-   ```
-
----
-
-## Mappestruktur
-
-- `~/Downloads/Video Desk/.instructions/` — **Skrivebeskyttet (read-only)** systemmappe med regler (`CLAUDE.md`, `WORKFLOW.md`), redaktionel politik (`policy/`), Python-scripts (`runtime/`), MCP-server (`mcp_server.py`) samt indbyggede `bin/`, `lib/` og `models/`. Skjult i Finder som standard så den aldrig ødelægges ved et uheld.
-- `~/Downloads/Video Desk/Indbakke/` — Synlig mappe hvor du lægger rå video + din danske `.md`-ønskeliste.
-- `~/Downloads/Video Desk/YYYY-MM-DD/` — Dato-mapper med færdige, agent-klippede videoer.
+1. **Hent `VideoDesk-macOS-arm64.zip` under [Releases](../../releases/latest)** (Apple Silicon Mac: M1/M2/M3/M4).
+   Pak zip-filen ud — du får én samlet app: **`Video Desk.app`** (indeholder allerede `ffmpeg`, `ffprobe`, `whisper-cli`, selvstændig Python 3.12 og den danske Whisper-model `ggml-large-v3-turbo-q5_0.bin`).
+2. **Åbn `Video Desk.app`:**
+   *(Første gang kan macOS spørge om tilladelse fordi appen ikke er fra App Store: højreklik på `Video Desk.app` → **Åbn**, eller **Systemindstillinger → Anonymitet og sikkerhed → Åbn alligevel**.)*
+3. **Forbind én gang øverst i appen:**
+   - **Forbind Google Drive:** Klik på pillen øverst → vælg din Google Desktop OAuth JSON-fil (første gang) → log ind med din Google-konto i browseren.
+   - **Forbind Claude:** Klik på pillen øverst → appen installerer/forbinder Claude CLI i baggrunden og åbner browser-login til din Claude Pro/Max-konto.
+4. **Klip videoer med 2 knapper:**
+   - **Knap 1:** Indsæt et privat **Google Drive-link** (eller vælg/træk en lokal video) + skriv eller vedhæft dine danske ønsker/øremærkninger (valgfrit).
+   - **Knap 2:** Klik **"Start klipning"**. Appen viser en rolig indlæsningsskærm mens den henter videoen, analyserer lydstyrke, transskriberer på dansk og lader Claude udvælge, validere og klippe videoerne via MCP.
+   - Når den er færdig, får du en **"Dine klip er klar!"**-popup med **"Åbn mappe i Finder"** direkte til:
+     ```text
+     ~/Downloads/Video Desk/YYYY-MM-DD/<episode>/
+       manifest.json          # valideret plan + QA-rapport + fravalgte kandidater
+       01_<klip-navn>/
+         clip.mp4             # frame-præcist klip med EBU R128-lyd og micro-fades
+         README.md            # dansk beskrivelse, hook-citat og QA-status
+         transcript.srt       # dansk undertekstfil (UTF-8 BOM — klar til Premiere/Resolve)
+     ```
 
 ---
 
-## For udviklere (byg ny macOS arm64 Release-zip)
+## Opsætning af privat Google Drive OAuth (til admin — 2 minutter én gang)
+
+For at holde dette offentlige repo 100 % frit for nøgler og persondata følger Google OAuth-klientfilen **ikke** med i Git:
+
+1. Gå til [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials), slå **Google Drive API** til, og opret en **OAuth Client ID** af typen **Desktop app**.
+2. Under **OAuth consent screen → Audience / Test users**, tilføj de bruger-emails der skal have privat Google Drive-adgang.
+3. Download klientens JSON-fil (omdøb den evt. til `google_oauth_client.json`) og send den direkte til brugeren (eller læg den ind i `Video Desk.app/Contents/Resources/google_oauth_client.json` før du deler appen).
+
+Brugerens token gemmes kun lokalt på deres egen Mac i `~/Library/Application Support/VideoDesk/google_token.json` med `0600`-rettigheder.
+
+---
+
+## For udviklere (byg & test)
 
 ```bash
 python3 -I -m unittest discover -s tests -v
 python3 -I scripts/build_release.py
 ```
-
-Byggescriptet samler en selvstændig `dist/VideoDesk-macOS-arm64.zip` med relokerede `arm64`-binære filer (`otool -L`-verificeret uden Homebrew-stier), `Opsæt Video Desk.app` og `ggml-large-v3-turbo-q5_0.bin`.

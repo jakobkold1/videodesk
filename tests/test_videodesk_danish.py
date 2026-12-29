@@ -16,6 +16,7 @@ INST_ROOT = REPO_ROOT / ".instructions"
 if str(INST_ROOT) not in sys.path:
     sys.path.insert(0, str(INST_ROOT))
 
+from runtime import gdrive, worker
 from runtime.cutter import render_clips
 from runtime.feedback import record_feedback
 from runtime.ingest import get_episode_context, handle_episode, scan_inbox, upload_video
@@ -285,6 +286,108 @@ class VideoDeskDanishTests(unittest.TestCase):
 
         # Confirm doctor runs cleanly
         self.assertTrue(doctor()["ok"])
+
+    def test_gdrive_link_parsing_and_secure_client_import(self) -> None:
+        self.assertEqual(
+            gdrive.extract_drive_file_id("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing"),
+            "1AbCdEfGhIjKlMnOpQrStUvWxYz",
+        )
+        self.assertEqual(
+            gdrive.extract_drive_file_id("https://docs.google.com/document/d/1DocId1234567890abcdef/edit"),
+            "1DocId1234567890abcdef",
+        )
+        self.assertTrue(gdrive.is_drive_link("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz"))
+        self.assertFalse(gdrive.is_drive_link("/Users/example/local.mp4"))
+
+        # Reject invalid client JSON
+        bad_json = self.tmp / "bad.json"
+        bad_json.write_text('{"installed": {}}', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            gdrive.import_oauth_client(bad_json)
+
+        # Accept valid Desktop OAuth client JSON and enforce 0600 permissions
+        good_json = self.tmp / "client.json"
+        good_json.write_text(
+            json.dumps({"installed": {"client_id": "1234567890-test.apps.googleusercontent.com", "client_secret": "not-real"}}),
+            encoding="utf-8",
+        )
+        res = gdrive.import_oauth_client(good_json)
+        self.assertTrue(res["imported"])
+        saved_mode = os.stat(res["path"]).st_mode & 0o777
+        self.assertEqual(saved_mode, 0o600)
+        st = gdrive.status()
+        self.assertTrue(st["has_oauth_client"])
+        self.assertFalse(st["connected"])
+
+    def test_worker_end_to_end_with_fake_claude_calling_real_mcp(self) -> None:
+        mp4, brief_md, _ = _make_synthetic_danish_episode(self.inbox_dir)
+
+        # Create a fake `claude` CLI executable that reads --mcp-config and speaks real JSON-RPC to mcp_server.py!
+        fake_bin_dir = self.tmp / "fake_claude_bin"
+        fake_bin_dir.mkdir(parents=True, exist_ok=True)
+        fake_claude = fake_bin_dir / "claude"
+        fake_claude.write_text(
+            f"#!{sys.executable}\n"
+            "import json, re, subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "prompt = args[args.index('-p') + 1]\n"
+            "mcp_path = args[args.index('--mcp-config') + 1]\n"
+            "m = re.search(r'episode `([^`]+)`', prompt)\n"
+            "ep_id = m.group(1)\n"
+            "cfg = json.load(open(mcp_path))['mcpServers']['videodesk']\n"
+            "manifest = {\n"
+            "  'channel_goal': 'YouTube Shorts',\n"
+            "  'clips': [{\n"
+            "    'slug': 'dansk-klip-test',\n"
+            "    'title': 'Dansk klip med æ ø å',\n"
+            "    'idea': 'Test af skjult worker',\n"
+            "    'start_sec': 1.5,\n"
+            "    'end_sec': 18.0,\n"
+            "    'hook_quote': 'Prissætning og håndværk',\n"
+            "    'energy_rationale': 'Klar lydlomme',\n"
+            "    'speaker_turns': 1,\n"
+            "    'confidence': 0.9,\n"
+            "    'overlap_flags': []\n"
+            "  }],\n"
+            "  'rejected_candidates': []\n"
+            "}\n"
+            "reqs = [\n"
+            "  {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05'}},\n"
+            "  {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'videodesk_save_and_validate_manifest', 'arguments': {'episode_id': ep_id, 'manifest': manifest}}},\n"
+            "  {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'videodesk_render_clips', 'arguments': {'episode_id': ep_id, 'export_date': '2026-12-29'}}},\n"
+            "]\n"
+            "print(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'mcp__videodesk__videodesk_save_and_validate_manifest'}]}}), flush=True)\n"
+            "p = subprocess.run([cfg['command']] + cfg['args'], input='\\n'.join(json.dumps(r) for r in reqs) + '\\n', capture_output=True, text=True, env=cfg.get('env'))\n"
+            "assert p.returncode == 0, p.stderr\n"
+            "print(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'mcp__videodesk__videodesk_render_clips'}]}}), flush=True)\n"
+            "print(json.dumps({'type': 'result', 'result': 'Færdig med 1 dansk klip.'}), flush=True)\n",
+            encoding="utf-8",
+        )
+        os.chmod(fake_claude, 0o755)
+
+        orig_find = worker.find_claude_binary
+        orig_handle = worker.handle_episode
+        events: list[dict] = []
+        try:
+            worker.find_claude_binary = lambda: str(fake_claude)
+            worker.handle_episode = lambda ep_id, **kw: orig_handle(ep_id, skip_asr=True, language=kw.get("language", "da"))
+            res = worker.run_job(
+                video_input=str(mp4),
+                wishes_text="Øremærk punktet om håndværk og prissætning.",
+                wishes_source=str(brief_md),
+                language="da",
+                export_date="2026-12-29",
+                emit=events.append,
+            )
+        finally:
+            worker.find_claude_binary = orig_find
+            worker.handle_episode = orig_handle
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["clip_count"], 1)
+        self.assertTrue(res["all_qa_passed"])
+        self.assertTrue(Path(res["export_dir"]).is_dir())
+        self.assertTrue(any(e.get("phase") == "done" and "Dine klip er klar!" in e.get("message", "") for e in events))
 
 
 if __name__ == "__main__":

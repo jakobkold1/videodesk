@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Video Desk CLI (Danish-first, zero external Python dependencies)."""
+"""Video Desk CLI (Danish-first, Google Drive OAuth, hidden Claude worker, and stdio MCP)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ if str(_INST_DIR) not in sys.path:
     sys.path.insert(0, str(_INST_DIR))
 
 from mcp_server import serve_stdio
+from runtime import gdrive, worker
 from runtime.cutter import render_clips
 from runtime.feedback import record_feedback
 from runtime.ingest import (
@@ -34,7 +35,7 @@ def _print_json(data: object) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="videodesk",
-        description="Video Desk (Danish-first): deterministic signal extraction + MCP editorial clipping.",
+        description="Video Desk (Danish-first): Google Drive + deterministic scripts + hidden Claude MCP worker.",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -93,6 +94,23 @@ def build_parser() -> argparse.ArgumentParser:
     fb.add_argument("--guest", default="")
     fb.add_argument("--append-policy", action="store_true", help="Also append a line to user clip_policy.md.")
 
+    sub.add_parser("gdrive-status", help="Check Google Drive OAuth connection status.")
+    sub.add_parser("gdrive-login", help="Connect private Google Drive via browser OAuth 2.0 PKCE.")
+    sub.add_parser("gdrive-logout", help="Remove local Google Drive OAuth token.")
+    gdi = sub.add_parser("gdrive-import-client", help="Import Desktop Google OAuth client JSON.")
+    gdi.add_argument("client_json", help="Path to Google Cloud Desktop OAuth client JSON.")
+
+    sub.add_parser("claude-status", help="Check Claude CLI installation & login status.")
+    sub.add_parser("claude-install", help="Install official Claude Code CLI.")
+    sub.add_parser("claude-login", help="Connect Claude CLI via browser login (Claude Pro/Max).")
+
+    rj = sub.add_parser("run-job", help="Run full 2-button workflow (Drive/file -> scripts -> hidden Claude MCP worker -> clips) streaming JSONL progress.")
+    rj.add_argument("--video", required=True, help="Google Drive link or local video file path.")
+    rj.add_argument("--wishes", default="", help="Optional Danish earmark instructions.")
+    rj.add_argument("--wishes-file", default="", help="Optional local .md file or Google Doc/Drive link.")
+    rj.add_argument("--language", default="da", help="Language code (default: da).")
+    rj.add_argument("--date", dest="export_date", default=None, help="Optional YYYY-MM-DD export folder.")
+
     sub.add_parser("mcp", help="Run the zero-dependency Video Desk stdio MCP server.")
     sub.add_parser("doctor", help="Check bundled ffmpeg, ffprobe, whisper-cli, Danish GGML model, and folders.")
     return p
@@ -109,6 +127,54 @@ def main(argv: list[str] | None = None) -> int:
         info = doctor()
         _print_json(info)
         return 0 if info["ok"] else 1
+
+    if args.command == "gdrive-status":
+        _print_json(gdrive.status())
+        return 0
+
+    if args.command == "gdrive-login":
+        _print_json(gdrive.login_interactive())
+        return 0
+
+    if args.command == "gdrive-logout":
+        _print_json(gdrive.logout())
+        return 0
+
+    if args.command == "gdrive-import-client":
+        _print_json(gdrive.import_oauth_client(args.client_json))
+        return 0
+
+    if args.command == "claude-status":
+        _print_json(worker.claude_status())
+        return 0
+
+    if args.command == "claude-install":
+        _print_json(worker.install_claude_cli())
+        return 0
+
+    if args.command == "claude-login":
+        _print_json(worker.login_claude_cli())
+        return 0
+
+    if args.command == "run-job":
+        def emit(payload: dict[str, object]) -> None:
+            sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+        try:
+            res = worker.run_job(
+                video_input=args.video,
+                wishes_text=args.wishes,
+                wishes_source=args.wishes_file,
+                language=args.language,
+                export_date=args.export_date,
+                emit=emit,
+            )
+            emit({"event": "complete", "result": res})
+            return 0
+        except Exception as exc:
+            emit({"event": "error", "error": str(exc), "type": type(exc).__name__})
+            return 1
 
     if args.command == "inbox":
         _print_json(scan_inbox())
