@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+dist/
+build/
+*.zip
+*.mp4
+*.mov
+*.m4a
+*.wav
+*.bin
+.instructions/bin/
+.instructions/lib/
+.instructions/models/
+setup-app/build/
+*.app/
