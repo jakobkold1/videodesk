@@ -257,7 +257,7 @@ def smoke_test_app(app_dir: Path) -> None:
     doc = json.loads(out)
     assert doc["ok"] and doc["danish_asr_ready"] and doc["bundled_zero_homebrew"], doc
     assert str(inst / "bin" / "ffmpeg") == doc["binaries"]["ffmpeg"], doc
-    assert str(inst / "bin" / "whisper-cli") == doc["binaries"]["whisper-cli"], doc
+    assert str(inst / "bin" / "whisper-cli") == doc["binaries"]["whisper_cli"], doc
     assert str(inst / "models" / MODEL_FILENAME) == doc["whisper_model_danish"], doc
 
     run([str(inst / "bin" / "ffmpeg"), "-version"], env=clean_env)
@@ -267,18 +267,21 @@ def smoke_test_app(app_dir: Path) -> None:
 
 
 def main() -> int:
+    zip_path = DIST_DIR / ZIP_NAME
+    if zip_path.exists():
+        zip_path.unlink()
     if STAGE_DIR.exists():
         subprocess.run(["/bin/chmod", "-R", "u+w", str(STAGE_DIR)], capture_output=True)
         shutil.rmtree(STAGE_DIR)
+    free_gb = shutil.disk_usage(REPO_ROOT).free / (1024**3)
+    if free_gb < 2.0:
+        raise RuntimeError(f"Need at least 2.0 GB free disk space to build release zip, found {free_gb:.2f} GB.")
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     STAGE_DIR.mkdir(parents=True, exist_ok=True)
 
     app_dir = build_main_app(STAGE_DIR)
     smoke_test_app(app_dir)
 
-    zip_path = DIST_DIR / ZIP_NAME
-    if zip_path.exists():
-        zip_path.unlink()
     run(["/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app_dir), str(zip_path)])
     size_mb = zip_path.stat().st_size / (1024 * 1024)
     print(f"Built single-app Release archive: {zip_path} ({size_mb:.1f} MB)")
